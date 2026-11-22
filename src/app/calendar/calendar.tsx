@@ -10,13 +10,16 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 
-import { useTasks } from '@/db/tables';
+import { useCalendars, useExternalEvents, useTasks } from '@/db/tables';
 import { createTask, moveTask, scheduleTask, setTaskTime, unscheduleTask } from '@/db/tasks';
 import { addDays, dateKey, formatHour, MINUTES_PER_DAY, startOfWeek } from '@/lib/time';
 
 import { ChevronLeft, ChevronRight } from '../icons';
 import { TaskDialog } from '../task/task-dialog';
-import { bucketByDay, type CalendarItem } from './entries';
+import { bucketByDay, type CalendarItem, type TimedItem } from './entries';
+import { EventDialog } from './event-dialog';
+import { EventBlock, EventChip } from './event-items';
+import { eventsByDay, type TimedEvent } from './events';
 import { HOUR_H, MIN_BLOCK_MIN, PX_PER_MIN } from './grid';
 import { Block, Chip } from './items';
 import { layoutColumns } from './layout';
@@ -27,6 +30,27 @@ const DRAG_THRESHOLD = 4;
 const HOURS = Array.from({ length: 23 }, (_, i) => i + 1);
 
 type Mode = 'day' | 'week';
+
+type GridEntry = { startMin: number; endMin: number } & (
+  { kind: 'task'; item: TimedItem } | { kind: 'event'; item: TimedEvent }
+);
+
+function gridEntries(tasks: TimedItem[], events: TimedEvent[]): GridEntry[] {
+  return [
+    ...tasks.map((item): GridEntry => ({
+      kind: 'task',
+      item,
+      startMin: item.startMin,
+      endMin: item.endMin,
+    })),
+    ...events.map((item): GridEntry => ({
+      kind: 'event',
+      item,
+      startMin: item.startMin,
+      endMin: item.endMin,
+    })),
+  ];
+}
 
 type Target =
   { kind: 'grid'; day: number; start: number; end: number } | { kind: 'allDay'; day: number };
@@ -154,6 +178,8 @@ function Toolbar({
 
 export function CalendarView() {
   const tasks = useTasks();
+  const externalEvents = useExternalEvents();
+  const calendars = useCalendars();
   const now = useNow();
   const todayKey = dateKey(now);
   const nowMin = now.getHours() * 60 + now.getMinutes();
@@ -162,6 +188,7 @@ export function CalendarView() {
   const [anchor, setAnchor] = useState(() => new Date());
   const [editing, setEditing] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [openEventId, setOpenEventId] = useState<string | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
 
   const dragRef = useRef<Drag | null>(null);
@@ -179,6 +206,10 @@ export function CalendarView() {
   );
   const keys = days.map(dateKey);
   const { timed, allDay } = useMemo(() => bucketByDay(tasks, todayKey), [tasks, todayKey]);
+  const events = useMemo(
+    () => eventsByDay(externalEvents, new Map(calendars.map((c) => [c.id, c])), days.map(dateKey)),
+    [externalEvents, calendars, days],
+  );
   const columns: CSSProperties = { gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` };
 
   const setDragState = (next: Drag | null) => {
@@ -311,6 +342,7 @@ export function CalendarView() {
 
   const endEdit = () => setEditing(null);
   const closeTask = useCallback(() => setOpenId(null), []);
+  const closeEvent = useCallback(() => setOpenEventId(null), []);
   const live = drag?.moved ? drag : null;
   const target = live?.target ?? null;
 
@@ -383,6 +415,9 @@ export function CalendarView() {
                       over ? 'bg-accent/10' : ''
                     }`}
                   >
+                    {(events.allDay.get(keys[i]) ?? []).map((event) => (
+                      <EventChip key={event.id} item={event} onOpen={setOpenEventId} />
+                    ))}
                     {items.map((item) => (
                       <Chip
                         key={item.id}
@@ -441,7 +476,10 @@ export function CalendarView() {
             </div>
             {days.map((day, i) => {
               const key = keys[i];
-              const placed = layoutColumns(timed.get(key) ?? [], MIN_BLOCK_MIN);
+              const placed = layoutColumns(
+                gridEntries(timed.get(key) ?? [], events.timed.get(key) ?? []),
+                MIN_BLOCK_MIN,
+              );
               const preview = target?.kind === 'grid' && target.day === i ? target : null;
               return (
                 <div
@@ -452,35 +490,49 @@ export function CalendarView() {
                     key === todayKey ? 'bg-accent/[0.03]' : ''
                   }`}
                 >
-                  {placed.map(({ item, column, columns: count }) => (
-                    <Block
-                      key={item.id}
-                      item={item}
-                      startMin={item.startMin}
-                      endMin={item.endMin}
-                      column={column}
-                      columns={count}
-                      faded={live?.id === item.id}
-                      editing={editing === item.id}
-                      onEditDone={endEdit}
-                      onPointerDown={(e) =>
-                        begin(e, item, i, {
-                          action: 'move',
-                          from: 'grid',
-                          startMin: item.startMin,
-                          duration: item.endMin - item.startMin,
-                        })
-                      }
-                      onResizeDown={(e) =>
-                        begin(e, item, i, {
-                          action: 'resize',
-                          from: 'grid',
-                          startMin: item.startMin,
-                          duration: item.endMin - item.startMin,
-                        })
-                      }
-                    />
-                  ))}
+                  {placed.map(({ item: entry, column, columns: count }) => {
+                    if (entry.kind === 'event') {
+                      return (
+                        <EventBlock
+                          key={entry.item.id}
+                          item={entry.item}
+                          column={column}
+                          columns={count}
+                          onOpen={setOpenEventId}
+                        />
+                      );
+                    }
+                    const item = entry.item;
+                    return (
+                      <Block
+                        key={item.id}
+                        item={item}
+                        startMin={item.startMin}
+                        endMin={item.endMin}
+                        column={column}
+                        columns={count}
+                        faded={live?.id === item.id}
+                        editing={editing === item.id}
+                        onEditDone={endEdit}
+                        onPointerDown={(e) =>
+                          begin(e, item, i, {
+                            action: 'move',
+                            from: 'grid',
+                            startMin: item.startMin,
+                            duration: item.endMin - item.startMin,
+                          })
+                        }
+                        onResizeDown={(e) =>
+                          begin(e, item, i, {
+                            action: 'resize',
+                            from: 'grid',
+                            startMin: item.startMin,
+                            duration: item.endMin - item.startMin,
+                          })
+                        }
+                      />
+                    );
+                  })}
                   {live && preview && (
                     <Block item={live} startMin={preview.start} endMin={preview.end} lifted />
                   )}
@@ -500,6 +552,7 @@ export function CalendarView() {
         </div>
       </div>
       {openId && <TaskDialog id={openId} onClose={closeTask} />}
+      {openEventId && <EventDialog id={openEventId} onClose={closeEvent} />}
     </div>
   );
 }

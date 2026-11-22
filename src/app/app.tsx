@@ -1,19 +1,33 @@
+import { Settings } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
 import { signOut, useSession } from '@/auth/session';
 import { pendingUploads } from '@/db/database';
+import { CALENDARS_PATH, readConnectResult } from '@/lib/integrations';
 
 import { CalendarView } from './calendar/calendar';
 import { HabitsView } from './habits/habits';
 import { CalendarIcon, HabitsIcon, ListsIcon } from './icons';
 import { ListsView } from './lists/lists';
+import { CalendarSettingsView } from './settings/calendars';
 
 const VIEWS = {
   calendar: { label: 'Calendar', icon: <CalendarIcon /> },
   habits: { label: 'Habits', icon: <HabitsIcon /> },
   lists: { label: 'Lists', icon: <ListsIcon /> },
+  settings: { label: 'Settings', icon: <Settings size={24} strokeWidth={1.8} /> },
 } satisfies Record<string, { label: string; icon: ReactNode }>;
 type View = keyof typeof VIEWS;
+
+const initialView = (): View =>
+  window.location.pathname.startsWith('/settings') || readConnectResult(window.location.search)
+    ? 'settings'
+    : 'calendar';
+
+function showView(view: View) {
+  const path = view === 'settings' ? CALENDARS_PATH : '/';
+  if (window.location.pathname !== path) window.history.replaceState(null, '', path);
+}
 
 async function confirmSignOut() {
   const unsynced = await pendingUploads();
@@ -24,7 +38,11 @@ async function confirmSignOut() {
 }
 
 export function App() {
-  const [view, setView] = useState<View>('calendar');
+  const [view, setViewState] = useState<View>(initialView);
+  const setView = (next: View) => {
+    showView(next);
+    setViewState(next);
+  };
   const session = useSession();
 
   return (
@@ -54,7 +72,9 @@ export function App() {
               aria-label={VIEWS[key].label}
               aria-current={view === key ? 'page' : undefined}
               onClick={() => setView(key)}
-              className={`flex h-11 w-11 items-center justify-center rounded-xl ${
+              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
+                key === 'settings' ? 'mt-auto' : ''
+              } ${
                 view === key ? 'bg-accent text-on-accent' : 'text-muted hover:bg-app hover:text-ink'
               }`}
             >
@@ -66,6 +86,7 @@ export function App() {
           {view === 'calendar' && <CalendarView />}
           {view === 'habits' && <HabitsView />}
           {view === 'lists' && <ListsView />}
+          {view === 'settings' && <CalendarSettingsView />}
         </main>
       </div>
     </div>

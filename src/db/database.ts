@@ -3,7 +3,7 @@ import { PowerSyncDatabase, type Transaction } from '@powersync/web';
 import { connector } from './connector';
 import type { TableWriter } from './local-table';
 import { AppSchema } from './powersync-schema';
-import type { HabitDay, Task } from './schema';
+import type { Calendar, CalendarAccount, ExternalEvent, HabitDay, Task } from './schema';
 import type { StoredRows } from './tables';
 
 const db = new PowerSyncDatabase({
@@ -30,7 +30,7 @@ const migrations: Record<number, (tx: Transaction) => Promise<void>> = {};
 
 type Statement = [sql: string, params: unknown[]];
 
-const value = (v: unknown) => (v === undefined ? null : v);
+const value = (v: unknown) => (v === undefined ? null : typeof v === 'boolean' ? Number(v) : v);
 
 const SET_META = 'INSERT OR REPLACE INTO local_meta (id, value) VALUES (?, ?)';
 
@@ -51,10 +51,42 @@ async function migrate(from: number) {
   }
 }
 
-const readRows = async (): Promise<StoredRows> => ({
-  tasks: await db.getAll<Task>('SELECT * FROM tasks'),
-  habitDays: await db.getAll<HabitDay>('SELECT * FROM habit_days'),
-});
+type Stored<Row, Flags extends keyof Row> = Omit<Row, Flags> & Record<Flags, boolean | number>;
+
+const readCalendars = async (): Promise<Calendar[]> =>
+  (
+    await db.getAll<Stored<Calendar, 'is_primary' | 'is_selected' | 'is_planner_calendar'>>(
+      'SELECT * FROM calendars',
+    )
+  ).map((c) => ({
+    ...c,
+    is_primary: !!c.is_primary,
+    is_selected: !!c.is_selected,
+    is_planner_calendar: !!c.is_planner_calendar,
+  }));
+
+const readers: { [K in keyof StoredRows]: [table: string, read: () => Promise<StoredRows[K]>] } = {
+  tasks: ['tasks', () => db.getAll<Task>('SELECT * FROM tasks')],
+  habitDays: ['habit_days', () => db.getAll<HabitDay>('SELECT * FROM habit_days')],
+  calendarAccounts: [
+    'calendar_accounts',
+    () => db.getAll<CalendarAccount>('SELECT * FROM calendar_accounts'),
+  ],
+  calendars: ['calendars', readCalendars],
+  externalEvents: [
+    'external_events',
+    () => db.getAll<ExternalEvent>("SELECT * FROM external_events WHERE status != 'cancelled'"),
+  ],
+};
+
+const ROW_KEYS = Object.keys(readers) as (keyof StoredRows)[];
+const WATCHED = ROW_KEYS.map((k) => readers[k][0]);
+
+async function readRows<K extends keyof StoredRows>(keys: K[]): Promise<Pick<StoredRows, K>> {
+  const rows = {} as Pick<StoredRows, K>;
+  for (const key of keys) rows[key] = await readers[key][1]();
+  return rows;
+}
 
 export async function openDatabase(userId: string): Promise<StoredRows> {
   if (import.meta.env.DEV) console.log('[auth] Signed in as user', userId);
@@ -70,19 +102,31 @@ export async function openDatabase(userId: string): Promise<StoredRows> {
   }
 
   db.connect(connector).catch((e) => console.warn('[sync] Connecting failed:', e));
-  return readRows();
+  return readRows(ROW_KEYS);
 }
 
-export function watchRemoteChanges(onRows: (rows: StoredRows) => void): () => void {
+const baseName = (table: string) => table.replace(/^ps_data(_local)?__/, '');
+
+export function watchRemoteChanges(onRows: (rows: Partial<StoredRows>) => void): () => void {
+  const dirty = new Set<keyof StoredRows>();
   const reload = async () => {
     await flush();
-    if (pending.length) return;
-    const rows = await readRows();
-    if (!pending.length) onRows(rows);
+    if (pending.length || !dirty.size) return;
+    const keys = [...dirty];
+    dirty.clear();
+    const rows = await readRows(keys);
+    if (pending.length) for (const key of keys) dirty.add(key);
+    else onRows(rows);
   };
   return db.onChange(
-    { onChange: () => void reload() },
-    { tables: ['tasks', 'habit_days'], throttleMs: 100 },
+    {
+      onChange: ({ changedTables }) => {
+        const changed = new Set(changedTables.map(baseName));
+        for (const key of ROW_KEYS) if (changed.has(readers[key][0])) dirty.add(key);
+        void reload();
+      },
+    },
+    { tables: WATCHED, throttleMs: 100 },
   );
 }
 
