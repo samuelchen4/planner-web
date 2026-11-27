@@ -79,6 +79,56 @@ export function ConfirmDialog({
   );
 }
 
+export interface Choice {
+  label: string;
+  onSelect: () => void;
+  danger?: boolean;
+}
+
+export function ChoiceDialog({
+  title,
+  message,
+  choices,
+  onClose,
+}: {
+  title: string;
+  message: ReactNode;
+  choices: Choice[];
+  onClose: () => void;
+}) {
+  return (
+    <Modal label={title} onClose={onClose}>
+      <p className="text-headline font-semibold text-ink">{title}</p>
+      <p className="mt-2 text-subhead text-muted">{message}</p>
+      <div className="mt-6 flex flex-wrap justify-end gap-2">
+        <button
+          type="button"
+          autoFocus
+          onClick={onClose}
+          className="rounded-full border border-border px-4 py-1.5 text-subhead font-semibold text-ink hover:bg-app"
+        >
+          Cancel
+        </button>
+        {choices.map((choice) => (
+          <button
+            key={choice.label}
+            type="button"
+            onClick={() => {
+              choice.onSelect();
+              onClose();
+            }}
+            className={`rounded-full px-4 py-1.5 text-subhead font-semibold text-on-accent ${
+              choice.danger ? 'bg-danger hover:bg-danger/90' : 'bg-accent hover:bg-accent/90'
+            }`}
+          >
+            {choice.label}
+          </button>
+        ))}
+      </div>
+    </Modal>
+  );
+}
+
 export function Check({
   done,
   onToggle,

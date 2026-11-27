@@ -1,7 +1,17 @@
-import { CalendarDays, Clock, Flag, X } from 'lucide-react';
+import { CalendarDays, Clock, Flag, Repeat, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 
 import type { Task } from '@/db/schema';
+import { getTask } from '@/db/occurrences';
+import {
+  clearAllDaysTime,
+  deleteAllDays,
+  deleteThisDay,
+  recurrenceOf,
+  setAllDaysTime,
+  stopRecurring,
+  updateAllDays,
+} from '@/db/recurring';
 import { taskTable, useTasks } from '@/db/tables';
 import {
   clearTaskTime,
@@ -13,13 +23,16 @@ import {
   taskDay,
   taskTimes,
   toggleDone,
-  updateTask,
 } from '@/db/tasks';
+import { describeRecurrence } from '@/lib/recurrence';
 import { dateKey, MINUTES_PER_DAY, parseDateKey } from '@/lib/time';
 
-import { Check, ConfirmDialog, Modal } from '../ui';
+import { Check, ChoiceDialog, ConfirmDialog, Modal } from '../ui';
 import { PRIORITIES, priorityColor, priorityOf, type Priority } from './priority';
+import { RepeatEditor } from './repeat-editor';
 import { Subtasks } from './subtasks';
+
+type Scope = 'this' | 'all';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const toInput = (m: number) =>
@@ -77,7 +90,7 @@ function PriorityPicker({ task }: { task: Task }) {
       <select
         aria-label="Priority"
         value={priority}
-        onChange={(e) => updateTask(task.id, { priority: Number(e.target.value) as Priority })}
+        onChange={(e) => updateAllDays(task, { priority: Number(e.target.value) as Priority })}
         className="absolute inset-0 cursor-pointer opacity-0"
       >
         {PRIORITIES.map((p) => (
@@ -90,9 +103,44 @@ function PriorityPicker({ task }: { task: Task }) {
   );
 }
 
-function WhenCard({ task }: { task: Task }) {
+function RepeatRow({ task, onEdit }: { task: Task; onEdit: () => void }) {
+  const recurrence = recurrenceOf(task);
+  return (
+    <div className="flex min-h-[52px] items-center gap-3 px-4 py-2">
+      <button
+        type="button"
+        onClick={onEdit}
+        className="-my-2 flex min-w-0 flex-1 items-center gap-3 self-stretch text-left"
+      >
+        <span className="text-muted">
+          <Repeat size={18} />
+        </span>
+        <span className="text-subhead text-ink">{recurrence ? 'Repeats' : 'Make recurring'}</span>
+        <span className="min-w-0 flex-1 truncate text-right text-subhead text-muted">
+          {recurrence ? describeRecurrence(recurrence.rule, recurrence.start) : ''}
+        </span>
+      </button>
+      {task.series_id && <ClearButton label="Stop repeating" onClick={() => stopRecurring(task)} />}
+    </div>
+  );
+}
+
+function WhenCard({
+  task,
+  repeatable,
+  onTime,
+  onClearTime,
+  onEditRepeat,
+}: {
+  task: Task;
+  repeatable: boolean;
+  onTime: (start: number, end: number) => void;
+  onClearTime: () => void;
+  onEditRepeat: () => void;
+}) {
   const day = taskDay(task);
   const times = taskTimes(task);
+  const recurring = !!task.series_id;
   return (
     <div className="divide-y divide-border rounded-2xl bg-app">
       <Row icon={<CalendarDays size={18} />} label="Date">
@@ -105,7 +153,9 @@ function WhenCard({ task }: { task: Task }) {
           }
           className={field}
         />
-        {day && <ClearButton label="Remove date" onClick={() => setTaskDate(task.id, null)} />}
+        {day && !recurring && (
+          <ClearButton label="Remove date" onClick={() => setTaskDate(task.id, null)} />
+        )}
       </Row>
       <Row icon={<Clock size={18} />} label="Time">
         {times ? (
@@ -118,7 +168,7 @@ function WhenCard({ task }: { task: Task }) {
               onChange={(e) => {
                 if (!e.target.value) return;
                 const start = fromInput(e.target.value);
-                setTaskTime(task.id, start, start + (times.end - times.start));
+                onTime(start, start + (times.end - times.start));
               }}
               className={field}
             />
@@ -129,11 +179,11 @@ function WhenCard({ task }: { task: Task }) {
               step={300}
               value={toInput(times.end)}
               onChange={(e) => {
-                if (e.target.value) setTaskTime(task.id, times.start, fromInput(e.target.value));
+                if (e.target.value) onTime(times.start, fromInput(e.target.value));
               }}
               className={field}
             />
-            <ClearButton label="Make all-day" onClick={() => clearTaskTime(task.id)} />
+            <ClearButton label="Make all-day" onClick={onClearTime} />
           </>
         ) : (
           <>
@@ -142,7 +192,7 @@ function WhenCard({ task }: { task: Task }) {
               type="button"
               onClick={() => {
                 const start = firstStart(day);
-                setTaskTime(task.id, start, start + 60);
+                onTime(start, start + 60);
               }}
               className="rounded-full px-3 py-1 text-footnote font-semibold text-accent hover:bg-accent/10"
             >
@@ -151,6 +201,7 @@ function WhenCard({ task }: { task: Task }) {
           </>
         )}
       </Row>
+      {repeatable && <RepeatRow task={task} onEdit={onEditRepeat} />}
       <Row icon={<Flag size={18} />} label="Priority">
         <PriorityPicker task={task} />
       </Row>
@@ -163,23 +214,116 @@ function TaskForm({ task, onClose }: { task: Task; onClose: () => void }) {
   const [notes, setNotes] = useState(task.notes ?? '');
   const [rows, setRows] = useState(() => entriesOf(taskTable.all(), task.id));
   const [confirming, setConfirming] = useState(false);
+  const [editingRepeat, setEditingRepeat] = useState(false);
+  const [timeScope, setTimeScope] = useState<Scope | null>(null);
+  const [pendingTime, setPendingTime] = useState<((scope: Scope) => void) | null>(null);
   const done = task.status === 'done';
+  const recurring = !!task.series_id;
+  const repeatable =
+    recurring ||
+    ((task.type === 'task' || task.type === 'time_block') && !rows.some((r) => r.title.trim()));
 
   const saveTitle = () => {
     const next = title.trim();
-    if (next && next !== task.title) updateTask(task.id, { title: next });
+    if (next && next !== task.title) updateAllDays(task, { title: next });
   };
   const saveNotes = () => {
     const next = notes.trim() ? notes : null;
-    if (next !== (task.notes ?? null)) updateTask(task.id, { notes: next });
+    if (next !== (task.notes ?? null)) updateAllDays(task, { notes: next });
   };
   const close = () => {
     saveTitle();
     saveNotes();
-    saveEntries(task.id, rows);
-    if (!taskTable.get(task.id)?.title.trim()) deleteTask(task.id);
+    const current = getTask(task.id);
+    if (current?.series_id) {
+      if (!current.title.trim()) deleteAllDays(current);
+    } else {
+      saveEntries(task.id, rows);
+      if (!current?.title.trim()) deleteTask(task.id);
+    }
     onClose();
   };
+
+  const inScope = (apply: (scope: Scope) => void) => {
+    if (!recurring) apply('this');
+    else if (timeScope) apply(timeScope);
+    else setPendingTime(() => apply);
+  };
+  const setTime = (start: number, end: number) =>
+    inScope((scope) => {
+      const current = getTask(task.id);
+      if (!current) return;
+      if (scope === 'all') setAllDaysTime(current, start, end);
+      else setTaskTime(task.id, start, end);
+    });
+  const clearTime = () =>
+    inScope((scope) => {
+      const current = getTask(task.id);
+      if (!current) return;
+      if (scope === 'all') clearAllDaysTime(current);
+      else clearTaskTime(task.id);
+    });
+  const editRepeat = () => {
+    saveTitle();
+    saveNotes();
+    setEditingRepeat(true);
+  };
+
+  if (pendingTime) {
+    const choose = (scope: Scope) => () => {
+      setTimeScope(scope);
+      pendingTime(scope);
+    };
+    return (
+      <ChoiceDialog
+        title="Change a repeating task"
+        message="Change the time of just this day, or of every day?"
+        choices={[
+          { label: 'This day', onSelect: choose('this') },
+          { label: 'All days', onSelect: choose('all') },
+        ]}
+        onClose={() => setPendingTime(null)}
+      />
+    );
+  }
+
+  if (editingRepeat) {
+    return <RepeatEditor task={task} onClose={() => setEditingRepeat(false)} />;
+  }
+
+  if (confirming && recurring) {
+    return (
+      <ChoiceDialog
+        title="Delete repeating task?"
+        message={
+          <>
+            Delete just this day of{' '}
+            <span className="font-semibold text-ink">{task.title || 'this task'}</span>, or every
+            day? This can’t be undone.
+          </>
+        }
+        choices={[
+          {
+            label: 'Delete this day',
+            danger: true,
+            onSelect: () => {
+              deleteThisDay(task.id);
+              onClose();
+            },
+          },
+          {
+            label: 'Delete all days',
+            danger: true,
+            onSelect: () => {
+              deleteAllDays(task);
+              onClose();
+            },
+          },
+        ]}
+        onClose={() => setConfirming(false)}
+      />
+    );
+  }
 
   if (confirming) {
     return (
@@ -236,12 +380,20 @@ function TaskForm({ task, onClose }: { task: Task; onClose: () => void }) {
         </button>
       </div>
 
-      <div className="mt-3 pl-[34px]">
-        <Subtasks task={task} rows={rows} onChange={setRows} />
-      </div>
+      {!recurring && (
+        <div className="mt-3 pl-[34px]">
+          <Subtasks task={task} rows={rows} onChange={setRows} />
+        </div>
+      )}
 
       <div className="mt-5 space-y-4">
-        <WhenCard task={task} />
+        <WhenCard
+          task={task}
+          repeatable={repeatable}
+          onTime={setTime}
+          onClearTime={clearTime}
+          onEditRepeat={editRepeat}
+        />
         <textarea
           value={notes}
           rows={4}
@@ -274,7 +426,8 @@ function TaskForm({ task, onClose }: { task: Task; onClose: () => void }) {
 }
 
 export function TaskDialog({ id, onClose }: { id: string; onClose: () => void }) {
-  const task = useTasks().find((t) => t.id === id);
+  useTasks();
+  const task = getTask(id);
   useEffect(() => {
     if (!task) onClose();
   }, [task, onClose]);

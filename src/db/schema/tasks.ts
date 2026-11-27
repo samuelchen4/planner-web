@@ -28,6 +28,8 @@ export const tasks = pgTable(
     time_zone: text(),
     all_day_date: day(),
     rrule: text(),
+    series_id: uuid().references((): AnyPgColumn => tasks.id, { onDelete: 'cascade' }),
+    occurrence_date: day(),
 
     status: text({ enum: TASK_STATUSES }).notNull().default('open'),
     completed_at: timestamptz(),
@@ -41,7 +43,11 @@ export const tasks = pgTable(
     created_at: timestamptz().notNull().defaultNow(),
     updated_at: timestamptz().notNull().defaultNow(),
   },
-  (t) => [index('tasks_user_idx').on(t.user_id), index('tasks_list_idx').on(t.list_id)],
+  (t) => [
+    index('tasks_user_idx').on(t.user_id),
+    index('tasks_list_idx').on(t.list_id),
+    index('tasks_series_idx').on(t.series_id),
+  ],
 );
 
 export type Task = typeof tasks.$inferSelect;

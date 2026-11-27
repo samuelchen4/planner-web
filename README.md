@@ -23,7 +23,8 @@ Defaults in `src/lib/config.ts` point at the dev Supabase project, PowerSync ins
 These are copies from `planner-app` and must be kept in step by hand until they move to a shared `planner-utils` package:
 
 - `src/db/schema/` (data models), `src/db/powersync-schema.ts`
-- `src/db/local-table.ts`, `src/db/tasks.ts`, `src/db/habits.ts`, `src/db/owner.ts`
+- `src/db/local-table.ts`, `src/db/tasks.ts`, `src/db/habits.ts`, `src/db/owner.ts`, `src/db/occurrences.ts`, `src/db/recurring.ts`
+- `src/lib/recurrence.ts` (from `packages/core/src/recurrence.ts`; keep byte-identical, `occurrenceId` must match the phone's)
 - `src/lib/time.ts`, `src/lib/habit-days.ts`
 - `design/tokens.cjs`, `design/tailwind-preset.cjs`
 

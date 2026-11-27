@@ -1,9 +1,11 @@
 import { useRef, useState, type PointerEvent, type ReactNode } from 'react';
 
+import { getTask } from '@/db/occurrences';
+import { updateAllDays } from '@/db/recurring';
 import { deleteTask, toggleDone, updateTask } from '@/db/tasks';
 import { formatTime } from '@/lib/time';
 
-import { ListMark, NoteMark } from '../icons';
+import { ListMark, NoteMark, RepeatMark } from '../icons';
 import { priorityColor, type Priority } from '../task/priority';
 import { Check } from '../ui';
 import type { CalendarItem } from './entries';
@@ -15,6 +17,11 @@ const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
 
 function saveTitle(item: CalendarItem, value: string) {
   const title = value.trim();
+  const task = getTask(item.id);
+  if (task?.series_id) {
+    if (title && title !== item.title) updateAllDays(task, { title });
+    return;
+  }
   if (!title) deleteTask(item.id);
   else if (title !== item.title) updateTask(item.id, { title });
 }
@@ -63,6 +70,7 @@ function Title({
       >
         {item.title || 'New task'}
       </span>
+      {item.isRecurring && <RepeatMark />}
       {item.isList && <ListMark />}
       {item.hasNotes && <NoteMark />}
     </>

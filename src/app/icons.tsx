@@ -65,3 +65,11 @@ export const NoteMark = () => (
     </Icon>
   </span>
 );
+
+export const RepeatMark = () => (
+  <span className="ml-1.5 shrink-0 text-muted" aria-label="Repeats">
+    <Icon className="h-3 w-3">
+      <path d="M17 2l4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3" />
+    </Icon>
+  </span>
+);

@@ -10,12 +10,15 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 
+import { getTask, withOccurrences } from '@/db/occurrences';
+import { clearAllDaysTime, setAllDaysTime } from '@/db/recurring';
 import { useCalendars, useExternalEvents, useTasks } from '@/db/tables';
 import { createTask, moveTask, scheduleTask, setTaskTime, unscheduleTask } from '@/db/tasks';
 import { addDays, dateKey, formatHour, MINUTES_PER_DAY, startOfWeek } from '@/lib/time';
 
 import { ChevronLeft, ChevronRight } from '../icons';
 import { TaskDialog } from '../task/task-dialog';
+import { ChoiceDialog } from '../ui';
 import { bucketByDay, type CalendarItem, type TimedItem } from './entries';
 import { EventDialog } from './event-dialog';
 import { EventBlock, EventChip } from './event-items';
@@ -77,6 +80,25 @@ function drop(d: Drag, t: Target, day: Date) {
   } else if (d.action === 'resize') setTaskTime(d.id, t.start, t.end);
   else if (d.from === 'allDay') scheduleTask(d.id, day, t.start, t.end - t.start);
   else moveTask(d.id, day, t.start);
+}
+
+function changes(d: Drag, t: Target): boolean {
+  if (t.kind === 'allDay') return d.from !== 'allDay' || d.day !== t.day;
+  if (d.from === 'allDay') return true;
+  return d.day !== t.day || d.startMin !== t.start || d.startMin + d.duration !== t.end;
+}
+
+function dropAllDays(d: Drag, t: Target) {
+  const task = getTask(d.id);
+  if (!task) return;
+  if (t.kind === 'allDay') clearAllDaysTime(task);
+  else setAllDaysTime(task, t.start, t.end);
+}
+
+interface PendingDrop {
+  drag: Drag;
+  target: Target;
+  day: Date;
 }
 
 function useNow() {
@@ -190,6 +212,7 @@ export function CalendarView() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [openEventId, setOpenEventId] = useState<string | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
+  const [pendingDrop, setPendingDrop] = useState<PendingDrop | null>(null);
 
   const dragRef = useRef<Drag | null>(null);
   const suppressClick = useRef(false);
@@ -205,7 +228,11 @@ export function CalendarView() {
     [mode, anchor],
   );
   const keys = days.map(dateKey);
-  const { timed, allDay } = useMemo(() => bucketByDay(tasks, todayKey), [tasks, todayKey]);
+  const shown = useMemo(
+    () => withOccurrences(tasks, dateKey(days[0]), dateKey(days[days.length - 1])),
+    [tasks, days],
+  );
+  const { timed, allDay } = useMemo(() => bucketByDay(shown, todayKey), [shown, todayKey]);
   const events = useMemo(
     () => eventsByDay(externalEvents, new Map(calendars.map((c) => [c.id, c])), days.map(dateKey)),
     [externalEvents, calendars, days],
@@ -264,7 +291,15 @@ export function CalendarView() {
       }
       suppressClick.current = true;
       setTimeout(() => (suppressClick.current = false), 0);
-      if (d.target) drop(d, d.target, days[d.target.day]);
+      const t = d.target;
+      if (!t || !changes(d, t)) return;
+      const day = days[t.day];
+      const dayOnly =
+        t.kind === 'allDay'
+          ? d.from === 'allDay'
+          : d.from === 'grid' && t.start === d.startMin && t.end === d.startMin + d.duration;
+      if (d.isRecurring && !dayOnly) setPendingDrop({ drag: d, target: t, day });
+      else drop(d, t, day);
     };
     const onCancel = () => setDragState(null);
     const onKey = (e: KeyboardEvent) => {
@@ -553,6 +588,27 @@ export function CalendarView() {
       </div>
       {openId && <TaskDialog id={openId} onClose={closeTask} />}
       {openEventId && <EventDialog id={openEventId} onClose={closeEvent} />}
+      {pendingDrop && (
+        <ChoiceDialog
+          title="Change a repeating task"
+          message={
+            pendingDrop.target.kind === 'allDay'
+              ? 'Make just this day all-day, or every day?'
+              : 'Change the time of just this day, or of every day?'
+          }
+          choices={[
+            {
+              label: 'This day',
+              onSelect: () => drop(pendingDrop.drag, pendingDrop.target, pendingDrop.day),
+            },
+            {
+              label: 'All days',
+              onSelect: () => dropAllDays(pendingDrop.drag, pendingDrop.target),
+            },
+          ]}
+          onClose={() => setPendingDrop(null)}
+        />
+      )}
     </div>
   );
 }

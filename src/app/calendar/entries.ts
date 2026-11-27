@@ -10,6 +10,7 @@ export interface CalendarItem {
   done: boolean;
   isList: boolean;
   hasNotes: boolean;
+  isRecurring: boolean;
   priority: Priority;
 }
 
@@ -36,6 +37,7 @@ export function bucketByDay(tasks: Task[], todayKey: string) {
       done: task.status === 'done',
       isList: task.type === 'list',
       hasNotes: !!task.notes?.trim(),
+      isRecurring: !!task.series_id,
       priority: priorityOf(task),
     };
     const times = taskTimes(task);
