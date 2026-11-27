@@ -1,5 +1,6 @@
 import {
   addDays,
+  clockMinutes,
   dateKey,
   DEFAULT_DURATION_MIN,
   isoAtMinutes,
@@ -25,8 +26,13 @@ export function taskTimes(task: Task): { start: number; end: number } | null {
   if (!task.start_at) return null;
   const start = minutesOfDay(task.start_at);
   if (!task.end_at) return { start, end: start + DEFAULT_DURATION_MIN };
-  const nextDay = dateKey(new Date(task.end_at)) !== dateKey(new Date(task.start_at));
-  return { start, end: nextDay ? MINUTES_PER_DAY : minutesOfDay(task.end_at) };
+  const days = Math.round(
+    (parseDateKey(dateKey(new Date(task.end_at))).getTime() -
+      parseDateKey(dateKey(new Date(task.start_at))).getTime()) /
+      86_400_000,
+  );
+  const end = days * MINUTES_PER_DAY + minutesOfDay(task.end_at);
+  return { start, end: end > start ? end : start + DEFAULT_DURATION_MIN };
 }
 
 export function entriesOf(tasks: Task[], listId: string): Task[] {
@@ -164,8 +170,9 @@ export function setTaskTime(id: string, start: number, end: number) {
   if (!task) return;
   const key = taskDay(task);
   const base = toLocalIso(key ? parseDateKey(key) : addDays(new Date(), 0));
-  const s = Math.min(start, MINUTES_PER_DAY - MIN_SPAN);
-  const e = Math.min(Math.max(end, s + MIN_SPAN), MINUTES_PER_DAY);
+  const s = clockMinutes(start);
+  const span = end > start ? end - start : end + MINUTES_PER_DAY - start;
+  const e = s + Math.min(Math.max(span, MIN_SPAN), MINUTES_PER_DAY - MIN_SPAN);
   updateTask(id, {
     start_at: isoAtMinutes(base, s),
     end_at: isoAtMinutes(base, e),

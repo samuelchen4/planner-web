@@ -25,7 +25,7 @@ import {
   toggleDone,
 } from '@/db/tasks';
 import { describeRecurrence } from '@/lib/recurrence';
-import { dateKey, MINUTES_PER_DAY, parseDateKey } from '@/lib/time';
+import { clockMinutes, dateKey, MINUTES_PER_DAY, parseDateKey } from '@/lib/time';
 
 import { Check, ChoiceDialog, ConfirmDialog, Modal } from '../ui';
 import { PRIORITIES, priorityColor, priorityOf, type Priority } from './priority';
@@ -35,8 +35,10 @@ import { Subtasks } from './subtasks';
 type Scope = 'this' | 'all';
 
 const pad = (n: number) => String(n).padStart(2, '0');
-const toInput = (m: number) =>
-  m >= MINUTES_PER_DAY ? '23:59' : `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+const toInput = (m: number) => {
+  const clock = clockMinutes(m);
+  return `${pad(Math.floor(clock / 60))}:${pad(clock % 60)}`;
+};
 const fromInput = (v: string) => {
   const [h, m] = v.split(':').map(Number);
   return h * 60 + m;
@@ -183,6 +185,14 @@ function WhenCard({
               }}
               className={field}
             />
+            {times.end >= MINUTES_PER_DAY && (
+              <span
+                title="Ends the next day"
+                className="-ml-1.5 whitespace-nowrap text-caption font-semibold text-muted"
+              >
+                +1 day
+              </span>
+            )}
             <ClearButton label="Make all-day" onClick={onClearTime} />
           </>
         ) : (

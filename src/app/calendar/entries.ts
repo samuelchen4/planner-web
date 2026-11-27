@@ -1,8 +1,9 @@
 import type { Task } from '@/db/schema';
 import { taskTimes } from '@/db/tasks';
-import { dateKey, MINUTES_PER_DAY } from '@/lib/time';
+import { dateKey, isoAtMinutes, MINUTES_PER_DAY, parseDateKey } from '@/lib/time';
 
 import { priorityOf, type Priority } from '../task/priority';
+import { timedSegment } from './events';
 
 export interface CalendarItem {
   id: string;
@@ -17,6 +18,8 @@ export interface CalendarItem {
 export interface TimedItem extends CalendarItem {
   startMin: number;
   endMin: number;
+  taskStart: number;
+  taskEnd: number;
 }
 
 function push<T>(map: Map<string, T[]>, key: string, item: T) {
@@ -25,7 +28,10 @@ function push<T>(map: Map<string, T[]>, key: string, item: T) {
   else map.set(key, [item]);
 }
 
-export function bucketByDay(tasks: Task[], todayKey: string) {
+const daysBetween = (from: string, to: string) =>
+  Math.round((parseDateKey(to).getTime() - parseDateKey(from).getTime()) / 86_400_000);
+
+export function bucketByDay(tasks: Task[], todayKey: string, keys: string[]) {
   const timed = new Map<string, TimedItem[]>();
   const allDay = new Map<string, CalendarItem[]>();
 
@@ -42,11 +48,19 @@ export function bucketByDay(tasks: Task[], todayKey: string) {
     };
     const times = taskTimes(task);
     if (task.start_at && times) {
-      push(timed, dateKey(new Date(task.start_at)), {
-        ...item,
-        startMin: times.start,
-        endMin: times.end > times.start ? times.end : MINUTES_PER_DAY,
-      });
+      const startKey = dateKey(new Date(task.start_at));
+      const endIso = isoAtMinutes(task.start_at, times.end);
+      for (const key of keys) {
+        const segment = timedSegment(task.start_at, endIso, key);
+        if (!segment) continue;
+        const taskStart = times.start - daysBetween(startKey, key) * MINUTES_PER_DAY;
+        push(timed, key, {
+          ...item,
+          ...segment,
+          taskStart,
+          taskEnd: taskStart + times.end - times.start,
+        });
+      }
       continue;
     }
     if (item.isList && !task.all_day_date) continue;

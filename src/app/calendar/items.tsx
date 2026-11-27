@@ -119,6 +119,8 @@ interface BlockProps {
   item: CalendarItem;
   startMin: number;
   endMin: number;
+  taskStart?: number;
+  taskEnd?: number;
   column?: number;
   columns?: number;
   faded?: boolean;
@@ -133,6 +135,8 @@ export function Block({
   item,
   startMin,
   endMin,
+  taskStart = startMin,
+  taskEnd = endMin,
   column = 0,
   columns = 1,
   faded = false,
@@ -166,7 +170,7 @@ export function Block({
             <Title item={item} editing={editing} onEditDone={onEditDone} />
             {compact && (
               <span className="ml-1.5 shrink-0 text-footnote tabular-nums text-muted">
-                {formatTime(startMin)}
+                {formatTime(taskStart)}
               </span>
             )}
             <span className="flex-1" />
@@ -176,7 +180,7 @@ export function Block({
           </div>
           {!compact && (
             <p className="truncate text-caption tabular-nums text-muted">
-              {formatTime(startMin)} – {formatTime(endMin)}
+              {formatTime(taskStart)} – {formatTime(taskEnd)}
             </p>
           )}
         </div>

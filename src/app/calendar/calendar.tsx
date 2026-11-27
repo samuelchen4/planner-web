@@ -14,7 +14,14 @@ import { getTask, withOccurrences } from '@/db/occurrences';
 import { clearAllDaysTime, setAllDaysTime } from '@/db/recurring';
 import { useCalendars, useExternalEvents, useTasks } from '@/db/tables';
 import { createTask, moveTask, scheduleTask, setTaskTime, unscheduleTask } from '@/db/tasks';
-import { addDays, dateKey, formatHour, MINUTES_PER_DAY, startOfWeek } from '@/lib/time';
+import {
+  addDays,
+  clockMinutes,
+  dateKey,
+  formatHour,
+  MINUTES_PER_DAY,
+  startOfWeek,
+} from '@/lib/time';
 
 import { ChevronLeft, ChevronRight } from '../icons';
 import { TaskDialog } from '../task/task-dialog';
@@ -55,8 +62,8 @@ function gridEntries(tasks: TimedItem[], events: TimedEvent[]): GridEntry[] {
   ];
 }
 
-type Target =
-  { kind: 'grid'; day: number; start: number; end: number } | { kind: 'allDay'; day: number };
+type GridTarget = { kind: 'grid'; day: number; start: number; end: number };
+type Target = GridTarget | { kind: 'allDay'; day: number };
 
 interface Drag extends CalendarItem {
   action: 'move' | 'resize';
@@ -64,6 +71,7 @@ interface Drag extends CalendarItem {
   day: number;
   startMin: number;
   duration: number;
+  offset: number;
   grabMin: number;
   x: number;
   y: number;
@@ -74,12 +82,25 @@ interface Drag extends CalendarItem {
 const snap = (m: number) => Math.round(m / SNAP_MIN) * SNAP_MIN;
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
 
+function spanOf(d: Drag, t: GridTarget) {
+  const start = (d.action === 'resize' ? d.startMin : t.start) - d.offset;
+  return { start, end: d.action === 'resize' ? t.end : t.start + d.duration };
+}
+
+function clockSpan(d: Drag, t: GridTarget) {
+  const { start, end } = spanOf(d, t);
+  const clock = clockMinutes(start);
+  return { start: clock, end: clock + end - start };
+}
+
 function drop(d: Drag, t: Target, day: Date) {
   if (t.kind === 'allDay') {
     if (d.from !== 'allDay' || d.day !== t.day) unscheduleTask(d.id, day);
-  } else if (d.action === 'resize') setTaskTime(d.id, t.start, t.end);
-  else if (d.from === 'allDay') scheduleTask(d.id, day, t.start, t.end - t.start);
-  else moveTask(d.id, day, t.start);
+  } else if (d.action === 'resize') {
+    const span = clockSpan(d, t);
+    setTaskTime(d.id, span.start, span.end);
+  } else if (d.from === 'allDay') scheduleTask(d.id, day, t.start, t.end - t.start);
+  else moveTask(d.id, day, t.start - d.offset);
 }
 
 function changes(d: Drag, t: Target): boolean {
@@ -91,14 +112,29 @@ function changes(d: Drag, t: Target): boolean {
 function dropAllDays(d: Drag, t: Target) {
   const task = getTask(d.id);
   if (!task) return;
-  if (t.kind === 'allDay') clearAllDaysTime(task);
-  else setAllDaysTime(task, t.start, t.end);
+  if (t.kind === 'allDay') return clearAllDaysTime(task);
+  const span = clockSpan(d, t);
+  setAllDaysTime(task, span.start, span.end);
 }
 
 interface PendingDrop {
   drag: Drag;
   target: Target;
   day: Date;
+}
+
+function Preview({ drag, target }: { drag: Drag; target: GridTarget }) {
+  const span = spanOf(drag, target);
+  return (
+    <Block
+      item={drag}
+      startMin={Math.max(span.start, 0)}
+      endMin={Math.min(span.end, MINUTES_PER_DAY)}
+      taskStart={span.start}
+      taskEnd={span.end}
+      lifted
+    />
+  );
 }
 
 function useNow() {
@@ -229,10 +265,13 @@ export function CalendarView() {
   );
   const keys = days.map(dateKey);
   const shown = useMemo(
-    () => withOccurrences(tasks, dateKey(days[0]), dateKey(days[days.length - 1])),
+    () => withOccurrences(tasks, dateKey(addDays(days[0], -1)), dateKey(days[days.length - 1])),
     [tasks, days],
   );
-  const { timed, allDay } = useMemo(() => bucketByDay(shown, todayKey), [shown, todayKey]);
+  const { timed, allDay } = useMemo(
+    () => bucketByDay(shown, todayKey, days.map(dateKey)),
+    [shown, todayKey, days],
+  );
   const events = useMemo(
     () => eventsByDay(externalEvents, new Map(calendars.map((c) => [c.id, c])), days.map(dateKey)),
     [externalEvents, calendars, days],
@@ -271,7 +310,11 @@ export function CalendarView() {
       const day = Math.floor((x - grid.left) / (grid.width / days.length));
       if (day < 0 || day >= days.length) return null;
       if (y < top.bottom) return { kind: 'allDay', day };
-      const start = clamp(snap(minute - d.grabMin), 0, MINUTES_PER_DAY - d.duration);
+      const start = clamp(
+        snap(minute - d.grabMin),
+        0,
+        MINUTES_PER_DAY - Math.min(d.duration, SNAP_MIN),
+      );
       return { kind: 'grid', day, start, end: start + d.duration };
     };
 
@@ -325,7 +368,7 @@ export function CalendarView() {
     e: ReactPointerEvent,
     item: CalendarItem,
     day: number,
-    opts: Pick<Drag, 'action' | 'from' | 'startMin' | 'duration'>,
+    opts: Pick<Drag, 'action' | 'from' | 'startMin' | 'duration' | 'offset'>,
   ) => {
     if (e.button !== 0 || editing === item.id) return;
     e.stopPropagation();
@@ -466,6 +509,7 @@ export function CalendarView() {
                             from: 'allDay',
                             startMin: 0,
                             duration: NEW_TASK_MIN,
+                            offset: 0,
                           })
                         }
                       />
@@ -538,39 +582,35 @@ export function CalendarView() {
                       );
                     }
                     const item = entry.item;
+                    const grab = {
+                      from: 'grid',
+                      startMin: item.startMin,
+                      duration: item.taskEnd - item.startMin,
+                      offset: item.startMin - item.taskStart,
+                    } as const;
                     return (
                       <Block
                         key={item.id}
                         item={item}
                         startMin={item.startMin}
                         endMin={item.endMin}
+                        taskStart={item.taskStart}
+                        taskEnd={item.taskEnd}
                         column={column}
                         columns={count}
                         faded={live?.id === item.id}
                         editing={editing === item.id}
                         onEditDone={endEdit}
-                        onPointerDown={(e) =>
-                          begin(e, item, i, {
-                            action: 'move',
-                            from: 'grid',
-                            startMin: item.startMin,
-                            duration: item.endMin - item.startMin,
-                          })
-                        }
-                        onResizeDown={(e) =>
-                          begin(e, item, i, {
-                            action: 'resize',
-                            from: 'grid',
-                            startMin: item.startMin,
-                            duration: item.endMin - item.startMin,
-                          })
+                        onPointerDown={(e) => begin(e, item, i, { ...grab, action: 'move' })}
+                        onResizeDown={
+                          item.taskEnd <= MINUTES_PER_DAY
+                            ? (e) => begin(e, item, i, { ...grab, action: 'resize' })
+                            : undefined
                         }
                       />
                     );
                   })}
-                  {live && preview && (
-                    <Block item={live} startMin={preview.start} endMin={preview.end} lifted />
-                  )}
+                  {live && preview && <Preview drag={live} target={preview} />}
                   {key === todayKey && (
                     <div
                       className="pointer-events-none absolute inset-x-0 z-10 flex items-center"

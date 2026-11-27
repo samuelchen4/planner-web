@@ -8,6 +8,10 @@ export function minutesOfDay(iso: string): number {
   return d.getHours() * 60 + d.getMinutes();
 }
 
+export function clockMinutes(minutes: number): number {
+  return ((minutes % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
+}
+
 export function toLocalIso(d: Date): string {
   const offset = -d.getTimezoneOffset();
   const sign = offset >= 0 ? '+' : '-';
@@ -37,8 +41,9 @@ export function startOfWeek(d: Date): Date {
 }
 
 export function formatTime(minutes: number): string {
-  const h = Math.floor(minutes / 60) % 24;
-  const m = minutes % 60;
+  const clock = clockMinutes(minutes);
+  const h = Math.floor(clock / 60);
+  const m = clock % 60;
   return `${h % 12 === 0 ? 12 : h % 12}:${pad(m)} ${h < 12 ? 'AM' : 'PM'}`;
 }
 
