@@ -2,13 +2,15 @@ import { CalendarDays, CircleAlert, CircleCheck, LoaderCircle, X } from 'lucide-
 import { useEffect, useState } from 'react';
 
 import { setCalendarSelected } from '@/db/calendars';
-import type { Calendar, CalendarAccount } from '@/db/schema';
+import type { Calendar, CalendarAccount, CalendarProvider } from '@/db/schema';
 import { useCalendarAccounts, useCalendars } from '@/db/tables';
 import {
+  CONNECT_LABELS,
   connectMessage,
   connectUrl,
   disconnectAccount,
-  PROVIDER_NAMES,
+  providerName,
+  PROVIDERS,
   readConnectResult,
   stripConnectResult,
   type ConnectResult,
@@ -118,7 +120,7 @@ function AccountCard({
   onDisconnect: () => void;
 }) {
   const broken = account.status !== 'active';
-  const provider = PROVIDER_NAMES[account.provider] ?? account.provider;
+  const provider = providerName(account.provider, account.provider);
   return (
     <section
       className={`overflow-hidden rounded-card bg-card shadow-sm ${disconnecting ? 'opacity-60' : ''}`}
@@ -130,7 +132,7 @@ function AccountCard({
         <div className="min-w-0 flex-1">
           <p className="truncate text-headline font-semibold text-ink">{account.email}</p>
           <p className="text-footnote text-muted">
-            {provider} Calendar
+            {provider}
             {broken && (
               <span className="font-semibold text-warning">
                 {' · '}
@@ -188,17 +190,30 @@ function AccountCard({
   );
 }
 
-function ConnectButton({ busy, onClick }: { busy: boolean; onClick: () => void }) {
+function ConnectButtons({
+  connecting,
+  onConnect,
+}: {
+  connecting: CalendarProvider | null;
+  onConnect: (provider: CalendarProvider) => void;
+}) {
   return (
-    <button
-      type="button"
-      disabled={busy}
-      onClick={onClick}
-      className="flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-subhead font-semibold text-on-accent hover:bg-accent/90 disabled:opacity-60"
-    >
-      {busy && <LoaderCircle size={16} className="animate-spin" />}
-      {busy ? 'Opening Google…' : 'Connect Google Calendar'}
-    </button>
+    <div className="flex flex-wrap items-center justify-center gap-2">
+      {PROVIDERS.map((provider) => (
+        <button
+          key={provider}
+          type="button"
+          disabled={connecting !== null}
+          onClick={() => onConnect(provider)}
+          className="flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-subhead font-semibold text-on-accent hover:bg-accent/90 disabled:opacity-60"
+        >
+          {connecting === provider && <LoaderCircle size={16} className="animate-spin" />}
+          {connecting === provider
+            ? `Opening ${providerName(provider)}…`
+            : CONNECT_LABELS[provider]}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -208,7 +223,7 @@ export function CalendarSettingsView() {
   const [result, setResult] = useState<ConnectResult | null>(() =>
     readConnectResult(window.location.search),
   );
-  const [connecting, setConnecting] = useState(false);
+  const [connecting, setConnecting] = useState<CalendarProvider | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<CalendarAccount | null>(null);
   const [disconnecting, setDisconnecting] = useState<ReadonlySet<string>>(new Set());
@@ -218,15 +233,15 @@ export function CalendarSettingsView() {
     window.history.replaceState(null, '', stripConnectResult(new URL(window.location.href)));
   }, []);
 
-  const connect = async () => {
-    setConnecting(true);
+  const connect = async (provider: CalendarProvider) => {
+    setConnecting(provider);
     setError(null);
     setResult(null);
     try {
-      window.location.assign(await connectUrl('google'));
+      window.location.assign(await connectUrl(provider));
     } catch (e) {
       setError(errorText(e));
-      setConnecting(false);
+      setConnecting(null);
     }
   };
 
@@ -254,7 +269,9 @@ export function CalendarSettingsView() {
           <p className="text-footnote font-semibold uppercase text-muted">Settings</p>
           <h1 className="font-rounded text-title2 font-bold text-ink">Calendars</h1>
         </div>
-        {accounts.length > 0 && <ConnectButton busy={connecting} onClick={() => void connect()} />}
+        {accounts.length > 0 && (
+          <ConnectButtons connecting={connecting} onConnect={(p) => void connect(p)} />
+        )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-8 py-6">
         <div className="mx-auto max-w-2xl space-y-5">
@@ -282,10 +299,12 @@ export function CalendarSettingsView() {
                 <p className="mx-auto max-w-sm text-subhead text-muted">
                   {waiting
                     ? 'This takes a few seconds.'
-                    : 'Connect Google Calendar to see your meetings and events next to your tasks. Planner only reads them.'}
+                    : 'Connect Google Calendar or Outlook to see your meetings and events next to your tasks. Planner only reads them.'}
                 </p>
               </div>
-              {!waiting && <ConnectButton busy={connecting} onClick={() => void connect()} />}
+              {!waiting && (
+                <ConnectButtons connecting={connecting} onConnect={(p) => void connect(p)} />
+              )}
             </div>
           ) : (
             accounts.map((account) => (
@@ -295,9 +314,9 @@ export function CalendarSettingsView() {
                 calendars={calendars.filter(
                   (c) => c.account_id === account.id && !c.is_planner_calendar,
                 )}
-                connecting={connecting}
+                connecting={connecting !== null}
                 disconnecting={disconnecting.has(account.id)}
-                onReconnect={() => void connect()}
+                onReconnect={() => void connect(account.provider)}
                 onDisconnect={() => setConfirming(account)}
               />
             ))
@@ -310,8 +329,8 @@ export function CalendarSettingsView() {
           message={
             <>
               <span className="font-semibold text-ink">{confirming.email}</span> and its events will
-              be removed from Planner. Nothing changes in{' '}
-              {PROVIDER_NAMES[confirming.provider] ?? 'your'} Calendar itself.
+              be removed from Planner. Nothing changes in {providerName(confirming.provider)}{' '}
+              itself.
             </>
           }
           confirmLabel="Disconnect"

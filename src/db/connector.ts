@@ -25,6 +25,14 @@ export function toChange(op: CrudEntry): Change | null {
     if (op.op !== UpdateType.PATCH || selected === undefined || selected === null) return null;
     return { op: op.op, type: op.table, id: op.id, data: { is_selected: !!selected } };
   }
+  if (op.table === 'tasks' && op.opData && 'priority' in op.opData) {
+    return {
+      op: op.op,
+      type: op.table,
+      id: op.id,
+      data: { ...op.opData, priority: Number(op.opData.priority ?? 0) },
+    };
+  }
   return { op: op.op, type: op.table, id: op.id, data: op.opData };
 }
 

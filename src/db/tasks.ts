@@ -67,6 +67,7 @@ function blankTask(fields: Partial<Task>): Task {
     color: null,
     icon: null,
     position: lastPosition(),
+    priority: 0,
     created_at: stamp,
     updated_at: stamp,
     ...fields,

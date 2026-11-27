@@ -2,6 +2,7 @@ import { AlignLeft, CalendarDays, Clock, ExternalLink, MapPin, X } from 'lucide-
 import { useEffect, type ReactNode } from 'react';
 
 import { useCalendarAccounts, useCalendars, useExternalEvents } from '@/db/tables';
+import { providerName } from '@/lib/integrations';
 
 import { Modal } from '../ui';
 import { eventColor } from './event-items';
@@ -36,8 +37,7 @@ export function EventDialog({ id, onClose }: { id: string; onClose: () => void }
   const notes = event.description ? plainText(event.description) : '';
   const color = eventColor(safeColor(calendar?.color));
   const link = event.web_link && /^https:\/\//i.test(event.web_link) ? event.web_link : null;
-  const linkLabel =
-    event.provider === 'google' ? 'Open in Google Calendar' : 'Open in Outlook Calendar';
+  const linkLabel = `Open in ${providerName(event.provider, 'calendar')}`;
 
   return (
     <Modal label="Event details" onClose={onClose} className="max-w-lg">

@@ -4,6 +4,7 @@ import { deleteTask, toggleDone, updateTask } from '@/db/tasks';
 import { formatTime } from '@/lib/time';
 
 import { ListMark, NoteMark } from '../icons';
+import { priorityColor, type Priority } from '../task/priority';
 import { Check } from '../ui';
 import type { CalendarItem } from './entries';
 import { MIN_BLOCK_MIN, PX_PER_MIN } from './grid';
@@ -70,15 +71,21 @@ function Title({
 
 function Tinted({
   done,
+  priority,
   lifted,
   children,
 }: {
   done: boolean;
+  priority: Priority;
   lifted?: boolean;
   children: ReactNode;
 }) {
+  const ring = priorityColor(priority);
   return (
-    <div className={`h-full rounded-lg bg-card ${lifted ? 'shadow-lg' : ''}`}>
+    <div
+      style={ring ? { outline: `2px solid ${ring}`, outlineOffset: -2 } : undefined}
+      className={`h-full rounded-lg bg-card ${lifted ? 'shadow-lg' : ''}`}
+    >
       <div
         className={`flex h-full overflow-hidden rounded-lg ${done ? 'bg-done/15' : 'bg-accent/15'}`}
       >
@@ -143,7 +150,7 @@ export function Block({
         width: `${100 / columns}%`,
       }}
     >
-      <Tinted done={item.done} lifted={lifted}>
+      <Tinted done={item.done} priority={item.priority} lifted={lifted}>
         <div
           className={`flex min-w-0 flex-1 flex-col pl-2 pr-1.5 ${compact ? 'justify-center' : 'py-1'}`}
         >
@@ -195,7 +202,7 @@ export function Chip({
       onClick={stop}
       className={`h-8 shrink-0 cursor-grab select-none ${faded ? 'opacity-[0.35]' : ''}`}
     >
-      <Tinted done={item.done}>
+      <Tinted done={item.done} priority={item.priority}>
         <div className="flex min-w-0 flex-1 items-center pl-2 pr-1.5">
           <Title item={item} editing={editing} onEditDone={onEditDone} />
           <span className="flex-1" />

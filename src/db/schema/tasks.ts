@@ -1,4 +1,12 @@
-import { doublePrecision, index, pgTable, text, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
+import {
+  doublePrecision,
+  index,
+  pgTable,
+  smallint,
+  text,
+  uuid,
+  type AnyPgColumn,
+} from 'drizzle-orm/pg-core';
 
 import { day, timestamptz } from './columns';
 
@@ -28,6 +36,7 @@ export const tasks = pgTable(
     color: text({ enum: TASK_COLORS }),
     icon: text(),
     position: doublePrecision().notNull().default(0),
+    priority: smallint().notNull().default(0),
 
     created_at: timestamptz().notNull().defaultNow(),
     updated_at: timestamptz().notNull().defaultNow(),

@@ -2,12 +2,15 @@ import type { Task } from '@/db/schema';
 import { taskTimes } from '@/db/tasks';
 import { dateKey, MINUTES_PER_DAY } from '@/lib/time';
 
+import { priorityOf, type Priority } from '../task/priority';
+
 export interface CalendarItem {
   id: string;
   title: string;
   done: boolean;
   isList: boolean;
   hasNotes: boolean;
+  priority: Priority;
 }
 
 export interface TimedItem extends CalendarItem {
@@ -33,6 +36,7 @@ export function bucketByDay(tasks: Task[], todayKey: string) {
       done: task.status === 'done',
       isList: task.type === 'list',
       hasNotes: !!task.notes?.trim(),
+      priority: priorityOf(task),
     };
     const times = taskTimes(task);
     if (task.start_at && times) {

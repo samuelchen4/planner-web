@@ -1,4 +1,4 @@
 config:
   gcp:project: planner-514904
   gcp:region: us-east4
-  planner-web:imageTag: 119d8d4-1925
+  planner-web:imageTag: c8afb2a

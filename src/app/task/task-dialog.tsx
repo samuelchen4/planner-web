@@ -1,4 +1,4 @@
-import { CalendarDays, Clock, X } from 'lucide-react';
+import { CalendarDays, Clock, Flag, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 
 import type { Task } from '@/db/schema';
@@ -18,6 +18,7 @@ import {
 import { dateKey, MINUTES_PER_DAY, parseDateKey } from '@/lib/time';
 
 import { Check, ConfirmDialog, Modal } from '../ui';
+import { PRIORITIES, priorityColor, priorityOf, type Priority } from './priority';
 import { Subtasks } from './subtasks';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -57,6 +58,35 @@ function ClearButton({ label, onClick }: { label: string; onClick: () => void })
     >
       <X size={15} />
     </button>
+  );
+}
+
+function PriorityPicker({ task }: { task: Task }) {
+  const priority = priorityOf(task);
+  const color = priorityColor(priority);
+  return (
+    <label className="relative rounded-lg focus-within:ring-2 focus-within:ring-accent/40">
+      <span
+        style={color ? { backgroundColor: color, borderColor: color } : undefined}
+        className={`flex h-8 min-w-10 items-center justify-center rounded-lg border-2 px-2.5 text-subhead font-bold tracking-tight ${
+          color ? (priority === 3 ? 'text-app' : 'text-ink') : 'border-border text-subtle'
+        }`}
+      >
+        {PRIORITIES[priority].marks || '!'}
+      </span>
+      <select
+        aria-label="Priority"
+        value={priority}
+        onChange={(e) => updateTask(task.id, { priority: Number(e.target.value) as Priority })}
+        className="absolute inset-0 cursor-pointer opacity-0"
+      >
+        {PRIORITIES.map((p) => (
+          <option key={p.value} value={p.value}>
+            {p.label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -120,6 +150,9 @@ function WhenCard({ task }: { task: Task }) {
             </button>
           </>
         )}
+      </Row>
+      <Row icon={<Flag size={18} />} label="Priority">
+        <PriorityPicker task={task} />
       </Row>
     </div>
   );

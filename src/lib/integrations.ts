@@ -63,14 +63,26 @@ export function stripConnectResult(url: URL): string {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
-export const PROVIDER_NAMES: Record<string, string> = {
-  google: 'Google',
-  microsoft: 'Microsoft',
+export const PROVIDERS: readonly CalendarProvider[] = ['google', 'microsoft'];
+
+const PROVIDER_NAMES: Record<CalendarProvider, string> = {
+  google: 'Google Calendar',
+  microsoft: 'Outlook',
 };
 
+export const CONNECT_LABELS: Record<CalendarProvider, string> = {
+  google: 'Connect Google Calendar',
+  microsoft: 'Connect Outlook Calendar',
+};
+
+export function providerName(provider: string, fallback = 'your calendar'): string {
+  return (PROVIDER_NAMES as Record<string, string>)[provider] ?? fallback;
+}
+
 export function connectMessage(result: ConnectResult): string {
-  const name = `${PROVIDER_NAMES[result.provider] ?? 'Your'} Calendar`;
-  if (result.ok) return `${name} is connected. Your events will appear in a few seconds.`;
+  const name = providerName(result.provider);
+  if (result.ok)
+    return `${name[0].toUpperCase()}${name.slice(1)} is connected. Your events will appear in a few seconds.`;
   if (result.reason === 'access_denied') return `Connecting ${name} was cancelled.`;
   return `Couldn’t connect ${name}${result.reason ? ` (${result.reason})` : ''}. Try again.`;
 }

@@ -66,7 +66,14 @@ const readCalendars = async (): Promise<Calendar[]> =>
   }));
 
 const readers: { [K in keyof StoredRows]: [table: string, read: () => Promise<StoredRows[K]>] } = {
-  tasks: ['tasks', () => db.getAll<Task>('SELECT * FROM tasks')],
+  tasks: [
+    'tasks',
+    async () =>
+      (await db.getAll<Task>('SELECT * FROM tasks')).map((t) => ({
+        ...t,
+        priority: t.priority ?? 0,
+      })),
+  ],
   habitDays: ['habit_days', () => db.getAll<HabitDay>('SELECT * FROM habit_days')],
   calendarAccounts: [
     'calendar_accounts',

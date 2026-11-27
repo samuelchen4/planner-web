@@ -46,6 +46,11 @@ const noteColors = {
   },
 };
 
+const priorityColors = {
+  light: { 1: '#C9BCFD', 2: '#9A80FB', 3: '#5B3BE0' },
+  dark: { 1: '#4E4391', 2: '#7D68E6', 3: '#C7B8FF' },
+};
+
 const typeScale = {
   'large-title': ['34px', '41px'],
   title1: ['28px', '34px'],
@@ -71,4 +76,4 @@ function themeVariables(scheme) {
   );
 }
 
-module.exports = { palette, noteColors, typeScale, themeVariables };
+module.exports = { palette, noteColors, priorityColors, typeScale, themeVariables };

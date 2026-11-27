@@ -7,7 +7,11 @@ const project = gcpConfig.require('project');
 const region = gcpConfig.require('region');
 const stack = pulumi.getStack();
 
-const imageTag = config.get('imageTag');
+// The image to run: a tag in Artifact Registry (default `main`, the branch). Pulumi looks up the
+// digest that tag points to now and deploys that, so pushing a new `:main` image and running
+// `pulumi up` rolls it out (Cloud Run pins digests, so a moving tag alone wouldn't redeploy).
+// An exact tag (a commit sha) also works, for pinning or rolling back.
+const imageTag = config.get('imageTag') ?? 'main';
 
 const name = (suffix: string) => `planner-${suffix}-${stack}`;
 
@@ -23,9 +27,14 @@ const registry = new gcp.artifactregistry.Repository('registry', {
 });
 
 const imageBase = pulumi.interpolate`${region}-docker.pkg.dev/${project}/${registry.repositoryId}/web`;
-const image = imageTag
-  ? pulumi.interpolate`${imageBase}:${imageTag}`
-  : pulumi.output('us-docker.pkg.dev/cloudrun/container/hello');
+const image = gcp.artifactregistry
+  .getDockerImageOutput({
+    location: region,
+    repositoryId: registry.repositoryId,
+    imageName: `web:${imageTag}`,
+  })
+  // selfLink is `<host>/<project>/<repo>/<image>@sha256:…`: deploy by digest.
+  .apply((img) => pulumi.interpolate`${imageBase}@${img.selfLink.split('@')[1]}`);
 
 const runner = new gcp.serviceaccount.Account('web-runner', {
   accountId: name('web'),
