@@ -23,6 +23,17 @@ export async function signInWithApple() {
   if (error) throw error;
 }
 
+export async function signInWithGoogle() {
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo: window.location.origin,
+      queryParams: { prompt: 'select_account' },
+    },
+  });
+  if (error) throw error;
+}
+
 export async function signOut() {
   await clearTables();
   await supabase.auth.signOut();
