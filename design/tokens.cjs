@@ -46,9 +46,11 @@ const noteColors = {
   },
 };
 
+// Priority: a colour per level (! blue, !! orange, !!! red), used for the marks by the title and
+// the stripe on the block's left edge.
 const priorityColors = {
-  light: { 1: '#C9BCFD', 2: '#9A80FB', 3: '#5B3BE0' },
-  dark: { 1: '#4E4391', 2: '#7D68E6', 3: '#C7B8FF' },
+  light: { 1: '#2F7CF6', 2: '#F08A12', 3: '#E0352B' },
+  dark: { 1: '#5AA0FF', 2: '#FF9F2E', 3: '#FF5A4F' },
 };
 
 const typeScale = {

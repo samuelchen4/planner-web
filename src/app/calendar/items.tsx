@@ -6,7 +6,7 @@ import { deleteTask, toggleDone, updateTask } from '@/db/tasks';
 import { formatTime } from '@/lib/time';
 
 import { ListMark, NoteMark, RepeatMark } from '../icons';
-import { priorityColor, type Priority } from '../task/priority';
+import { PRIORITIES, priorityColor, type Priority } from '../task/priority';
 import { Check } from '../ui';
 import type { CalendarItem } from './entries';
 import { MIN_BLOCK_MIN, PX_PER_MIN } from './grid';
@@ -70,6 +70,15 @@ function Title({
       >
         {item.title || 'New task'}
       </span>
+      {item.priority > 0 && (
+        <span
+          aria-label={`Priority ${PRIORITIES[item.priority].marks}`}
+          style={{ color: priorityColor(item.priority) ?? undefined }}
+          className="ml-1 shrink-0 text-footnote font-bold tracking-tight"
+        >
+          {PRIORITIES[item.priority].marks}
+        </span>
+      )}
       {item.isRecurring && <RepeatMark />}
       {item.isList && <ListMark />}
       {item.hasNotes && <NoteMark />}
@@ -88,16 +97,21 @@ function Tinted({
   lifted?: boolean;
   children: ReactNode;
 }) {
-  const ring = priorityColor(priority);
+  // A priority task takes its level's colour instead of the accent: a light tint (as strong as the
+  // accent's) and a solid stripe. Done tasks stay green.
+  const stripe = done ? null : priorityColor(priority);
   return (
-    <div
-      style={ring ? { outline: `2px solid ${ring}`, outlineOffset: -2 } : undefined}
-      className={`h-full rounded-lg bg-card ${lifted ? 'shadow-lg' : ''}`}
-    >
+    <div className={`h-full rounded-lg bg-card ${lifted ? 'shadow-lg' : ''}`}>
       <div
-        className={`flex h-full overflow-hidden rounded-lg ${done ? 'bg-done/15' : 'bg-accent/15'}`}
+        style={
+          stripe ? { backgroundColor: `color-mix(in srgb, ${stripe} 15%, transparent)` } : undefined
+        }
+        className={`flex h-full overflow-hidden rounded-lg ${stripe ? '' : done ? 'bg-done/15' : 'bg-accent/15'}`}
       >
-        <div className={`w-1 shrink-0 ${done ? 'bg-done' : 'bg-accent'}`} />
+        <div
+          style={stripe ? { backgroundColor: stripe } : undefined}
+          className={`w-1 shrink-0 ${stripe ? '' : done ? 'bg-done' : 'bg-accent'}`}
+        />
         {children}
       </div>
     </div>

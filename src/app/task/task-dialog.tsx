@@ -82,9 +82,9 @@ function PriorityPicker({ task }: { task: Task }) {
   return (
     <label className="relative rounded-lg focus-within:ring-2 focus-within:ring-accent/40">
       <span
-        style={color ? { backgroundColor: color, borderColor: color } : undefined}
-        className={`flex h-8 min-w-10 items-center justify-center rounded-lg border-2 px-2.5 text-subhead font-bold tracking-tight ${
-          color ? (priority === 3 ? 'text-app' : 'text-ink') : 'border-border text-subtle'
+        style={color ? { color } : undefined}
+        className={`flex h-8 min-w-10 items-center justify-center rounded-lg border-2 border-border px-2.5 text-subhead font-bold tracking-tight ${
+          color ? '' : 'text-subtle'
         }`}
       >
         {PRIORITIES[priority].marks || '!'}

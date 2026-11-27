@@ -4,9 +4,9 @@ export type Priority = 0 | 1 | 2 | 3;
 
 export const PRIORITIES: { value: Priority; marks: string; label: string }[] = [
   { value: 0, marks: '', label: 'None' },
-  { value: 1, marks: '!', label: 'Low' },
-  { value: 2, marks: '!!', label: 'Med' },
-  { value: 3, marks: '!!!', label: 'High' },
+  { value: 1, marks: '!', label: '!' },
+  { value: 2, marks: '!!', label: '!!' },
+  { value: 3, marks: '!!!', label: '!!!' },
 ];
 
 export const priorityOf = (task: Pick<Task, 'priority'>): Priority => {
